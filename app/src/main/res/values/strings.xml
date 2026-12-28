@@ -4,4 +4,5 @@
     <string name="overlay_channel_desc">Menjaga overlay tetap aktif</string>
     <string name="overlay_notification_title">Dynamic Island aktif</string>
     <string name="overlay_notification_text">Sentuh untuk membuka pengaturan</string>
+    <string name="accessibility_desc">Agar kapsul bisa disentuh di area status bar. Isi layar tidak dibaca.</string>
 </resources>

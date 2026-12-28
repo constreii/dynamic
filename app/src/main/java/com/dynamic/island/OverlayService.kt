@@ -71,7 +71,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         savedStateController.performRestore(null)
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         startForegroundInternal()
-        createOverlay()
+        // Pasang ulang window tiap layanan aksesibilitas menyala atau mati
+        scope.launch {
+            IslandAccessibilityService.instance.collect {
+                removeOverlay()
+                createOverlay(it)
+            }
+        }
         registerPower()
         observeLayout()
         lifecycleRegistry.currentState = Lifecycle.State.STARTED
@@ -128,15 +134,18 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         }
     }
 
-    private fun createOverlay() {
+    private fun createOverlay(accessibility: IslandAccessibilityService?) {
         if (overlayView != null) return
-        val wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        val host: Context = accessibility ?: this
+        val wm = host.getSystemService(WINDOW_SERVICE) as WindowManager
         windowManager = wm
         val layout = IslandState.state.value.layout
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // Hanya window aksesibilitas yang bisa menerima sentuhan di area status bar
+            if (accessibility != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+            else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                     WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                     WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
@@ -149,7 +158,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         }
         layoutParams = params
 
-        val view = ComposeView(this).apply {
+        val view = ComposeView(host).apply {
             setViewTreeLifecycleOwner(this@OverlayService)
             setViewTreeSavedStateRegistryOwner(this@OverlayService)
             setViewTreeViewModelStoreOwner(this@OverlayService)
