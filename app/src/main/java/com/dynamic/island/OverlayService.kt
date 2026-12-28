@@ -11,6 +11,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.media.AudioManager
+import androidx.compose.ui.graphics.Color
 import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
@@ -56,13 +58,33 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
-                    val level = readBatteryLevel(intent)
+                    // Broadcast colok daya tidak membawa level baterai
+                    val level = context.getSystemService(BatteryManager::class.java)
+                        .getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
                     IslandState.postCharging(IslandEvent.Charging(level = level))
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> IslandState.postCharging(null)
+                Intent.ACTION_BATTERY_LOW -> announce("Baterai lemah")
+                AudioManager.RINGER_MODE_CHANGED_ACTION -> if (!isInitialStickyBroadcast) {
+                    announce(
+                        when (intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1)) {
+                            AudioManager.RINGER_MODE_SILENT -> "Mode senyap"
+                            AudioManager.RINGER_MODE_VIBRATE -> "Mode getar"
+                            else -> "Suara aktif"
+                        }
+                    )
+                }
             }
         }
     }
+
+    private fun announce(title: String) = IslandState.postNotification(
+        IslandEvent.Notification(
+            key = "system", packageName = "", appName = "Sistem", title = title, text = "",
+            icon = null, contentIntent = null, accent = Color(0xFFFF9F0A),
+            postedAt = System.currentTimeMillis()
+        )
+    )
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -185,14 +207,10 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_POWER_CONNECTED)
             addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(Intent.ACTION_BATTERY_LOW)
+            addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
         }
         registerReceiver(powerReceiver, filter)
-    }
-
-    private fun readBatteryLevel(intent: Intent): Int {
-        val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-        val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-        return if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt() else 0
     }
 
     private fun removeOverlay() {

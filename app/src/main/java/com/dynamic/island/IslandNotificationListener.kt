@@ -17,6 +17,11 @@ class IslandNotificationListener : NotificationListenerService(),
     MediaSessionManager.OnActiveSessionsChangedListener {
 
     private val handler = Handler(Looper.getMainLooper())
+
+    private val LIVE_CATEGORIES = setOf(
+        Notification.CATEGORY_CALL, Notification.CATEGORY_STOPWATCH,
+        Notification.CATEGORY_NAVIGATION, Notification.CATEGORY_ALARM
+    )
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
     private var progressTicker: Runnable? = null
@@ -69,10 +74,15 @@ class IslandNotificationListener : NotificationListenerService(),
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
-        if (!sbn.isClearable) return
         if (sbn.packageName == packageName) return
         val n = sbn.notification
         val extras = n.extras
+        val chrono = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
+        val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX)
+        val live = sbn.isOngoing && (chrono || max > 0 || n.category in LIVE_CATEGORIES)
+        val id = "${sbn.packageName}:${sbn.key}"
+        if (!live) IslandState.removeLive(id)
+        if (!live && !sbn.isClearable) return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = (extras.getCharSequence(Notification.EXTRA_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -92,7 +102,7 @@ class IslandNotificationListener : NotificationListenerService(),
         val icon = large ?: small
         val accent = icon.accentColor(defaultAccentFor(sbn.packageName))
 
-        IslandState.postNotification(
+        val event =
             IslandEvent.Notification(
                 key = "${sbn.packageName}:${sbn.key}",
                 packageName = sbn.packageName,
@@ -102,12 +112,16 @@ class IslandNotificationListener : NotificationListenerService(),
                 icon = icon,
                 contentIntent = n.contentIntent,
                 accent = accent,
-                postedAt = sbn.postTime
+                postedAt = sbn.postTime,
+                live = live,
+                since = if (chrono) n.`when` else 0L,
+                progress = if (max > 0) extras.getInt(Notification.EXTRA_PROGRESS) / max.toFloat() else -1f
             )
-        )
+        if (live) IslandState.postLive(event) else IslandState.postNotification(event)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        IslandState.removeLive("${sbn.packageName}:${sbn.key}")
         val active = IslandState.state.value.active
         if (active is IslandEvent.Notification && active.key == "${sbn.packageName}:${sbn.key}") {
             IslandState.dismissActive()

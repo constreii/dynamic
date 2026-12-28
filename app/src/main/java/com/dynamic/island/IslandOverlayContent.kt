@@ -18,6 +18,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +49,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -77,7 +81,28 @@ fun IslandOverlayContent() {
     val active = state.active
     val expanded = state.expanded && active != null
 
+    // Posisi lagu berubah tiap detik, jadi sengaja tidak ikut pemicu
+    val trigger = when (active) {
+        is IslandEvent.Media -> "${active.title}|${active.isPlaying}"
+        is IslandEvent.Notification -> if (active.live) active.key else "${active.key}|${active.postedAt}"
+        is IslandEvent.Charging -> active.key
+        null -> null
+    }
+    var peek by remember { mutableStateOf(false) }
+    LaunchedEffect(trigger) {
+        peek = trigger != null
+        delay(3000)
+        peek = false
+    }
+    LaunchedEffect(expanded, trigger) {
+        if (expanded) {
+            delay(6000)
+            IslandState.collapse()
+        }
+    }
+
     val widthTarget = when {
+        !expanded && peek -> (layout.widthDp + 100).coerceAtMost(340).dp
         !expanded -> layout.widthDp.dp
         active is IslandEvent.Media -> (layout.widthDp + 140).coerceIn(280, 380).dp
         else -> (layout.widthDp + 100).coerceIn(260, 360).dp
@@ -119,19 +144,41 @@ fun IslandOverlayContent() {
             .height(height)
             .clip(RoundedCornerShape(radius))
             .background(PureBlack)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null
-            ) {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                when {
-                    !expanded -> IslandState.toggleExpanded()
-                    active is IslandEvent.Notification -> {
-                        active.contentIntent?.sendCatching()
-                        IslandState.collapse()
+            .pointerInput(Unit) {
+                // State dibaca langsung karena blok ini tidak dibuat ulang saat recompose
+                detectTapGestures(
+                    onTap = {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        val now = IslandState.state.value
+                        val event = now.active
+                        when {
+                            event is IslandEvent.Notification -> {
+                                event.contentIntent?.sendCatching()
+                                IslandState.collapse()
+                            }
+                            now.expanded -> IslandState.collapse()
+                            event is IslandEvent.Media -> view.context.packageManager
+                                .getLaunchIntentForPackage(event.packageName)
+                                ?.let { view.context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
+                    },
+                    onLongPress = {
+                        view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                        IslandState.toggleExpanded()
                     }
-                    else -> IslandState.toggleExpanded()
-                }
+                )
+            }
+            .pointerInput(Unit) {
+                var drag = 0f
+                detectHorizontalDragGestures(
+                    onDragStart = { drag = 0f },
+                    onDragEnd = {
+                        if (kotlin.math.abs(drag) > 40.dp.toPx()) {
+                            if (IslandState.state.value.expanded) IslandState.collapse()
+                            else IslandState.dismissActive()
+                        }
+                    }
+                ) { _, delta -> drag += delta }
             }
     ) {
         AccentGlow(accent = accent, expanded = expanded)
@@ -146,8 +193,8 @@ fun IslandOverlayContent() {
         ) { (_, _, _) ->
             when (val event = active) {
                 null -> IdlePill()
-                is IslandEvent.Notification -> if (expanded) ExpandedNotification(event) else CompactNotification(event)
-                is IslandEvent.Media -> if (expanded) ExpandedMedia(event) else CompactMedia(event)
+                is IslandEvent.Notification -> if (expanded) ExpandedNotification(event) else if (event.live) CompactLive(event) else CompactNotification(event)
+                is IslandEvent.Media -> if (expanded) ExpandedMedia(event) else CompactMedia(event, peek)
                 is IslandEvent.Charging -> if (expanded) ExpandedCharging(event) else CompactCharging(event)
             }
         }
@@ -275,7 +322,7 @@ private fun ExpandedNotification(event: IslandEvent.Notification) {
 }
 
 @Composable
-private fun CompactMedia(event: IslandEvent.Media) {
+private fun CompactMedia(event: IslandEvent.Media, showTitle: Boolean) {
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -284,7 +331,19 @@ private fun CompactMedia(event: IslandEvent.Media) {
     ) {
         ArtThumb(bitmap = event.art, size = 24.dp, accent = event.accent)
         Spacer(modifier = Modifier.width(8.dp))
-        MiniBars(active = event.isPlaying, color = event.accent, modifier = Modifier.weight(1f))
+        if (showTitle) {
+            Text(
+                text = event.title,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+        } else {
+            MiniBars(active = event.isPlaying, color = event.accent, modifier = Modifier.weight(1f))
+        }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = formatTime(event.position),
@@ -640,4 +699,36 @@ private fun formatTime(ms: Long): String {
     val m = total / 60
     val s = total % 60
     return "%d:%02d".format(m, s)
+}
+
+@Composable
+private fun CompactLive(event: IslandEvent.Notification) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(event.since) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AppIcon(bitmap = event.icon, size = 22.dp, fallback = event.appName)
+        Text(
+            text = event.title,
+            color = TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+        )
+        val status = when {
+            event.since > 0 -> formatTime(kotlin.math.abs(now - event.since))
+            event.progress >= 0 -> "${(event.progress * 100).toInt()}%"
+            else -> ""
+        }
+        Text(text = status, color = event.accent, fontSize = 12.sp, maxLines = 1)
+    }
 }

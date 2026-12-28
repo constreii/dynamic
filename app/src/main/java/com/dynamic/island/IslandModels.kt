@@ -17,7 +17,10 @@ sealed interface IslandEvent {
         val icon: Bitmap?,
         val contentIntent: PendingIntent?,
         override val accent: Color,
-        val postedAt: Long
+        val postedAt: Long,
+        val live: Boolean = false,
+        val since: Long = 0L,
+        val progress: Float = -1f
     ) : IslandEvent
 
     data class Media(
@@ -52,6 +55,7 @@ data class IslandUiState(
     val expanded: Boolean = false,
     val layout: OverlayLayout = OverlayLayout(),
     val active: IslandEvent? = null,
+    val live: IslandEvent.Notification? = null,
     val media: IslandEvent.Media? = null,
     val charging: IslandEvent.Charging? = null
 )
