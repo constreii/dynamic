@@ -1,0 +1,2 @@
+-keep class com.dynamic.island.** { *; }
+-dontwarn androidx.window.**

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#000000</color>
+    <string name="app_name">Dynamic Island</string>
+    <string name="overlay_channel_desc">Menjaga overlay tetap aktif</string>
+    <string name="overlay_channel_name">Dynamic Island</string>
+    <string name="overlay_notification_text">Sentuh untuk membuka pengaturan</string>
+    <string name="overlay_notification_title">Dynamic Island aktif</string>
+    <style name="Theme.DynamicIsland" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+</resources>
