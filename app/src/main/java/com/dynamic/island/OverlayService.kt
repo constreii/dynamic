@@ -175,7 +175,13 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = layout.offsetX
-            y = layout.offsetY
+            y = if (layout.notch) 0 else layout.offsetY
+            // Poni harus boleh menempati area potongan kamera
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else if (android.os.Build.VERSION.SDK_INT >= 28) {
+                layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
             // FLAG_NOT_FOCUSABLE keeps touches outside the island passing through to apps below.
         }
         layoutParams = params
@@ -196,7 +202,7 @@ class OverlayService : Service(), LifecycleOwner, ViewModelStoreOwner, SavedStat
                 IslandState.updateLayout(layout)
                 layoutParams?.let { params ->
                     params.x = layout.offsetX
-                    params.y = layout.offsetY
+                    params.y = if (layout.notch) 0 else layout.offsetY
                     overlayView?.let { v -> runCatching { windowManager?.updateViewLayout(v, params) } }
                 }
             }

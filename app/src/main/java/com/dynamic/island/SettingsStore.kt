@@ -1,6 +1,7 @@
 package com.dynamic.island
 
 import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -15,12 +16,15 @@ class SettingsStore(private val context: Context) {
     private val widthDp = intPreferencesKey("width_dp")
     private val heightDp = intPreferencesKey("height_dp")
 
+    private val notch = booleanPreferencesKey("notch")
+
     val layout: Flow<OverlayLayout> = context.dataStore.data.map { pref ->
         OverlayLayout(
             offsetX = pref[offsetX] ?: 0,
             offsetY = pref[offsetY] ?: 12,
             widthDp = (pref[widthDp] ?: 220).coerceIn(140, 360),
-            heightDp = (pref[heightDp] ?: 36).coerceIn(28, 72)
+            heightDp = (pref[heightDp] ?: 36).coerceIn(28, 72),
+            notch = pref[notch] ?: false
         )
     }
 
@@ -30,9 +34,11 @@ class SettingsStore(private val context: Context) {
                 offsetX = pref[offsetX] ?: 0,
                 offsetY = pref[offsetY] ?: 12,
                 widthDp = pref[widthDp] ?: 220,
-                heightDp = pref[heightDp] ?: 36
+                heightDp = pref[heightDp] ?: 36,
+                notch = pref[notch] ?: false
             )
             val next = transform(current)
+            pref[notch] = next.notch
             pref[offsetX] = next.offsetX.coerceIn(-200, 200)
             pref[offsetY] = next.offsetY.coerceIn(0, 200)
             pref[widthDp] = next.widthDp.coerceIn(140, 360)

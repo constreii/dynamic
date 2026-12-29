@@ -113,7 +113,7 @@ fun IslandOverlayContent() {
         active is IslandEvent.Notification -> 92.dp
         active is IslandEvent.Charging -> 72.dp
         else -> layout.heightDp.dp
-    }
+    } + if (layout.notch && expanded) layout.heightDp.dp else 0.dp
 
     val width by animateDpAsState(
         targetValue = widthTarget,
@@ -139,10 +139,15 @@ fun IslandOverlayContent() {
     val view = LocalView.current
     Box(
         modifier = Modifier
-            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .padding(horizontal = 8.dp, vertical = if (layout.notch) 0.dp else 4.dp)
             .width(width)
             .height(height)
-            .clip(RoundedCornerShape(radius))
+            .clip(
+                if (layout.notch) {
+                    val corner = radius.coerceIn(0.dp, if (expanded) 36.dp else 20.dp)
+                    RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
+                } else RoundedCornerShape(radius.coerceAtLeast(0.dp))
+            )
             .background(PureBlack)
             .pointerInput(Unit) {
                 // State dibaca langsung karena blok ini tidak dibuat ulang saat recompose
@@ -181,7 +186,8 @@ fun IslandOverlayContent() {
                 ) { _, delta -> drag += delta }
             }
     ) {
-        AccentGlow(accent = accent, expanded = expanded)
+        // Poni dibiarkan hitam polos supaya menyatu dengan lubang kamera
+        if (!layout.notch) AccentGlow(accent = accent, expanded = expanded)
         AnimatedContent(
             targetState = Triple(expanded, active?.key, active?.let { it::class }),
             transitionSpec = {
@@ -189,9 +195,12 @@ fun IslandOverlayContent() {
                         (fadeOut(spring(stiffness = Spring.StiffnessMediumLow)) + scaleOut(targetScale = 0.96f))
             },
             label = "content",
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = if (layout.notch && expanded) layout.heightDp.dp else 0.dp)
         ) { (_, _, _) ->
-            when (val event = active) {
+            if (layout.notch && !expanded) NotchCompact(active, peek)
+            else when (val event = active) {
                 null -> IdlePill()
                 is IslandEvent.Notification -> if (expanded) ExpandedNotification(event) else if (event.live) CompactLive(event) else CompactNotification(event)
                 is IslandEvent.Media -> if (expanded) ExpandedMedia(event) else CompactMedia(event, peek)
@@ -731,4 +740,65 @@ private fun CompactLive(event: IslandEvent.Notification) {
         }
         Text(text = status, color = event.accent, fontSize = 12.sp, maxLines = 1)
     }
+}
+
+// Isi dibagi ke kiri dan kanan, bagian tengah dikosongkan untuk kamera
+@Composable
+private fun NotchCompact(event: IslandEvent?, peek: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            val title = when (event) {
+                is IslandEvent.Media -> {
+                    ArtThumb(bitmap = event.art, size = 22.dp, accent = event.accent)
+                    event.title
+                }
+                is IslandEvent.Notification -> {
+                    AppIcon(bitmap = event.icon, size = 20.dp, fallback = event.appName)
+                    event.title
+                }
+                is IslandEvent.Charging -> {
+                    Icon(Icons.Rounded.Bolt, null, tint = event.accent, modifier = Modifier.size(18.dp))
+                    ""
+                }
+                null -> ""
+            }
+            if (peek) {
+                Text(
+                    text = title, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(48.dp))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+            when (event) {
+                is IslandEvent.Media -> MiniBars(active = event.isPlaying, color = event.accent, modifier = Modifier.width(28.dp))
+                is IslandEvent.Notification -> if (event.live) NotchStatus(event) else {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(event.accent))
+                }
+                is IslandEvent.Charging -> Text("${event.level}%", color = event.accent, fontSize = 13.sp)
+                null -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotchStatus(event: IslandEvent.Notification) {
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(event.since) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    val status = when {
+        event.since > 0 -> formatTime(kotlin.math.abs(now - event.since))
+        event.progress >= 0 -> "${(event.progress * 100).toInt()}%"
+        else -> ""
+    }
+    Text(text = status, color = event.accent, fontSize = 12.sp, maxLines = 1)
 }

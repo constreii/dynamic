@@ -48,7 +48,8 @@ data class OverlayLayout(
     val offsetX: Int = 0,
     val offsetY: Int = 12,
     val widthDp: Int = 220,
-    val heightDp: Int = 36
+    val heightDp: Int = 36,
+    val notch: Boolean = false
 )
 
 data class IslandUiState(

@@ -217,6 +217,17 @@ private fun SettingsScreen() {
             SectionLabel("Kalibrasi")
             Spacer(modifier = Modifier.height(10.dp))
             SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Model poni (water drop)", color = Color(0xFFF5F5F7), fontSize = 14.sp, modifier = Modifier.weight(1f))
+                    androidx.compose.material3.Switch(
+                        checked = layout.notch,
+                        onCheckedChange = { on -> scope.launch { store.update { it.copy(notch = on) } } }
+                    )
+                }
+                DividerLine()
                 CalibrationSlider(
                     label = "Posisi X",
                     value = layout.offsetX.toFloat(),
@@ -273,7 +284,10 @@ private fun SettingsScreen() {
                         modifier = Modifier
                             .width(layout.widthDp.dp)
                             .height(layout.heightDp.dp)
-                            .clip(RoundedCornerShape((layout.heightDp / 2).dp))
+                            .clip(
+                                if (layout.notch) RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+                                else RoundedCornerShape((layout.heightDp / 2).dp)
+                            )
                             .background(Color(0xFF000000))
                             .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape((layout.heightDp / 2).dp))
                     )
