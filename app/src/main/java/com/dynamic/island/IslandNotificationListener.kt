@@ -26,6 +26,37 @@ class IslandNotificationListener : NotificationListenerService(),
     private var activeController: MediaController? = null
     private var progressTicker: Runnable? = null
 
+    private val NAV_APPS = setOf("com.google.android.apps.maps", "com.waze")
+    private val RIDE_APPS = setOf(
+        "com.gojek.app", "com.grabtaxi.passenger", "sinet.startup.inDriver",
+        "com.taxsee.taxsee", "com.shopee.id"
+    )
+    private val CHAT_APPS = setOf(
+        "com.whatsapp", "com.whatsapp.w4b", "org.telegram.messenger",
+        "jp.naver.line.android", "com.discord"
+    )
+    private val lastChat = mutableMapOf<String, String>()
+
+    private fun kindOf(pkg: String, n: Notification): NotifKind = when {
+        n.category == Notification.CATEGORY_CALL -> NotifKind.OTHER
+        pkg in NAV_APPS || n.category == Notification.CATEGORY_NAVIGATION -> NotifKind.NAV
+        n.category == Notification.CATEGORY_MESSAGE || pkg in CHAT_APPS ||
+            n.extras.containsKey(Notification.EXTRA_MESSAGES) -> NotifKind.CHAT
+        pkg in RIDE_APPS -> NotifKind.RIDE
+        else -> NotifKind.OTHER
+    }
+
+    // Isi pesan terakhir; di grup disertai nama pengirim
+    @Suppress("DEPRECATION")
+    private fun lastMessage(extras: android.os.Bundle): String? {
+        val last = extras.getParcelableArray(Notification.EXTRA_MESSAGES)
+            ?.lastOrNull() as? android.os.Bundle ?: return null
+        val body = last.getCharSequence("text")?.toString()?.trim() ?: return null
+        val sender = last.getCharSequence("sender")?.toString()
+        val group = extras.getBoolean("android.isGroupConversation")
+        return if (group && !sender.isNullOrBlank()) "$sender: $body" else body
+    }
+
     private val mediaCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             publishMedia()
@@ -79,14 +110,24 @@ class IslandNotificationListener : NotificationListenerService(),
         val extras = n.extras
         val chrono = extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
         val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX)
-        val live = sbn.isOngoing && (chrono || max > 0 || n.category in LIVE_CATEGORIES)
+        val kind = kindOf(sbn.packageName, n)
+        // Ringkasan grup ("3 pesan baru") dilewati agar tidak muncul dobel
+        if (kind == NotifKind.CHAT && (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        val live = sbn.isOngoing && (chrono || max > 0 || n.category in LIVE_CATEGORIES ||
+            kind == NotifKind.NAV || kind == NotifKind.RIDE)
         val id = "${sbn.packageName}:${sbn.key}"
         if (!live) IslandState.removeLive(id)
         if (!live && !sbn.isClearable) return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
-        val text = (extras.getCharSequence(Notification.EXTRA_TEXT)
+        var text = (extras.getCharSequence(Notification.EXTRA_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
             ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT))?.toString()?.trim().orEmpty()
+        if (kind == NotifKind.CHAT) {
+            text = lastMessage(extras) ?: text
+            // WhatsApp sering mengirim ulang notifikasi yang sama
+            val stamp = "$title|$text|${n.`when`}"
+            if (lastChat.put(id, stamp) == stamp) return
+        }
         if (title.isBlank() && text.isBlank()) return
         val category = n.category
         if (category == Notification.CATEGORY_TRANSPORT) return
@@ -115,12 +156,14 @@ class IslandNotificationListener : NotificationListenerService(),
                 postedAt = sbn.postTime,
                 live = live,
                 since = if (chrono) n.`when` else 0L,
-                progress = if (max > 0) extras.getInt(Notification.EXTRA_PROGRESS) / max.toFloat() else -1f
+                progress = if (max > 0) extras.getInt(Notification.EXTRA_PROGRESS) / max.toFloat() else -1f,
+                kind = kind
             )
         if (live) IslandState.postLive(event) else IslandState.postNotification(event)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        lastChat.remove("${sbn.packageName}:${sbn.key}")
         IslandState.removeLive("${sbn.packageName}:${sbn.key}")
         val active = IslandState.state.value.active
         if (active is IslandEvent.Notification && active.key == "${sbn.packageName}:${sbn.key}") {

@@ -84,7 +84,7 @@ fun IslandOverlayContent() {
     // Posisi lagu berubah tiap detik, jadi sengaja tidak ikut pemicu
     val trigger = when (active) {
         is IslandEvent.Media -> "${active.title}|${active.isPlaying}"
-        is IslandEvent.Notification -> if (active.live) active.key else "${active.key}|${active.postedAt}"
+        is IslandEvent.Notification -> if (active.kind == NotifKind.RIDE) "${active.key}|${active.title}" else if (active.live) active.key else "${active.key}|${active.postedAt}"
         is IslandEvent.Charging -> active.key
         null -> null
     }
@@ -110,7 +110,7 @@ fun IslandOverlayContent() {
     val heightTarget = when {
         !expanded -> layout.heightDp.dp
         active is IslandEvent.Media -> 150.dp
-        active is IslandEvent.Notification -> 92.dp
+        active is IslandEvent.Notification -> if (active.kind == NotifKind.CHAT) 108.dp else 92.dp
         active is IslandEvent.Charging -> 72.dp
         else -> layout.heightDp.dp
     } + if (layout.notch && expanded) layout.heightDp.dp else 0.dp
@@ -270,7 +270,7 @@ private fun CompactNotification(event: IslandEvent.Notification) {
         AppIcon(bitmap = event.icon, size = 20.dp, fallback = event.appName)
         Spacer(modifier = Modifier.width(10.dp))
         Text(
-            text = event.title,
+            text = if (event.kind == NotifKind.CHAT) "${event.title}: ${event.text}" else event.title,
             color = TextPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
@@ -323,7 +323,7 @@ private fun ExpandedNotification(event: IslandEvent.Notification) {
                 text = event.text,
                 color = TextSecondary,
                 fontSize = 12.sp,
-                maxLines = 1,
+                maxLines = if (event.kind == NotifKind.CHAT) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
         }

@@ -55,6 +55,8 @@ object IslandState {
 
     fun postLive(event: IslandEvent.Notification) {
         if (event.key == hiddenLive) return
+        // Status ojol tidak boleh menimpa navigasi yang sedang jalan
+        if (event.kind == NotifKind.RIDE && _state.value.live?.kind == NotifKind.NAV) return
         _state.update { it.copy(live = event, active = if (it.active.isTransient) it.active else event) }
     }
 

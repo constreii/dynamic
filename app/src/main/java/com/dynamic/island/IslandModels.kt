@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 
+enum class NotifKind { CHAT, NAV, RIDE, OTHER }
+
 sealed interface IslandEvent {
     val key: String
     val accent: Color
@@ -20,7 +22,8 @@ sealed interface IslandEvent {
         val postedAt: Long,
         val live: Boolean = false,
         val since: Long = 0L,
-        val progress: Float = -1f
+        val progress: Float = -1f,
+        val kind: NotifKind = NotifKind.OTHER
     ) : IslandEvent
 
     data class Media(
